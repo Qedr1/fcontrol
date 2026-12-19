@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">fcontrol</string>
+    <string name="device_admin_description">Управление детским режимом устройства</string>
+    <string name="monitor_channel">Контроль времени</string>
+    <string name="monitor_notification">fcontrol учитывает активное приложение</string>
+</resources>

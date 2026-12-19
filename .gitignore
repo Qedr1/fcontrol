@@ -1,0 +1,43 @@
+# Gradle and Kotlin state
+.gradle/
+.kotlin/
+**/build/
+
+# Local IDE and machine configuration
+.idea/
+*.iml
+local.properties
+.externalNativeBuild/
+.cxx/
+captures/
+
+# Runtime data, logs, and signing material
+*.log
+*.db
+*.db-*
+*.keystore
+*.jks
+
+# Compiled and packaged binaries
+*.apk
+*.aab
+*.aar
+*.jar
+*.class
+*.dex
+*.so
+*.ap_
+*.bin
+
+# Binary archives
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.gz
+*.7z
+*.rar
+
+# Operating-system metadata
+.DS_Store
+Thumbs.db
