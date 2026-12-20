@@ -80,9 +80,16 @@ abstract class UiVisualScenario_T5(private val scenario: Scenario_T5) : Function
     private fun weeklyLimitsUseThreeColumnBorderlessTable() {
         val target = DeviceTestSupport_T4.realLaunchableApp()
         DeviceTestSupport_T4.configureChild(target = target, unlimited = false)
+        val name = "Плеер с длинным названием для проверки недельного расписания"
+        runBlocking {
+            DeviceTestSupport_T4.context.fcontrolApplication_T4.repository.renameApp(target.packageName, name)
+        }
         openAdmin()
         DeviceTestSupport_T4.clickTextOrDescription("Лимиты ${target.packageName}")
 
+        val appBounds = requireNode(By.text(name)).visibleBounds
+        val initialCopy = requireNode(By.text("Копировать понедельник")).visibleBounds
+        val initialSave = requireNode(By.text("Сохранить")).visibleBounds
         val dayHeader = requireNode(By.text("День"))
         val limitHeader = requireNode(By.text("Лимит"))
         val unlimitedHeader = requireNode(By.text("Без лимита"))
@@ -92,6 +99,12 @@ abstract class UiVisualScenario_T5(private val scenario: Scenario_T5) : Function
         assertTrue(limitHeader.visibleBounds.centerX() < unlimitedHeader.visibleBounds.centerX())
 
         val firstDay = requireNode(By.text("ПНД"))
+        val secondDay = requireNode(By.text("ВТР"))
+        val density = DeviceTestSupport_T4.context.resources.displayMetrics.density
+        assertTrue("Название приложения должно быть над таблицей", appBounds.bottom <= dayHeader.visibleBounds.top)
+        assertEquals(88f * density, (secondDay.visibleBounds.top - firstDay.visibleBounds.top).toFloat(), 2f)
+        assertEquals(48f * density, firstLimit.visibleBounds.height().toFloat(), 1f)
+        assertEquals(40f * density, requireNode(By.desc("Начало периода день 1")).visibleBounds.height().toFloat(), 1f)
         assertTrue(firstDay.visibleBounds.centerX() < firstLimit.visibleBounds.centerX())
         assertTrue(firstLimit.visibleBounds.centerX() < firstSwitch.visibleBounds.centerX())
         assertBorderless(firstLimit)
@@ -105,10 +118,13 @@ abstract class UiVisualScenario_T5(private val scenario: Scenario_T5) : Function
             requireNode(By.desc("Начало периода день ${index + 1}"))
             requireNode(By.desc("Конец периода день ${index + 1}"))
         }
-        scroller.scrollIntoView(androidx.test.uiautomator.UiSelector().text("Сохранить"))
-
+        scroller.scrollToEnd(10)
+        assertTrue(requireNode(By.desc("Конец периода день 7")).visibleBounds.bottom <= initialCopy.top)
+        assertEquals(appBounds, requireNode(By.text(name)).visibleBounds)
         val copyMonday = requireNode(By.text("Копировать понедельник"))
         val save = requireNode(By.text("Сохранить"))
+        assertEquals(initialCopy, copyMonday.visibleBounds)
+        assertEquals(initialSave, save.visibleBounds)
         val screenshot = requireNotNull(
             InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot(),
         )
@@ -180,7 +196,8 @@ abstract class UiVisualScenario_T5(private val scenario: Scenario_T5) : Function
             if (!waitForPinIme_T11(shown = true, numericPassword = true)) {
                 defects += "Поле ${index + 1}: открылась не цифровая клавиатура PIN"
             } else {
-                val keyboard = device.findObjects(By.pkg("com.samsung.android.honeyboard"))
+                val ime = DeviceTestSupport_T4.shell("settings get secure default_input_method").trim()
+                val keyboard = device.findObjects(By.pkg(requireNotNull(android.content.ComponentName.unflattenFromString(ime)).packageName))
                 val labels = keyboard.flatMap { listOfNotNull(it.text, it.contentDescription) }
                 assertTrue(
                     "На клавиатуре должны быть все цифры 0–9",
@@ -337,7 +354,7 @@ class WeeklyLimitsVisualTest_T5(scenario: Scenario_T5) : UiVisualScenario_T5(sce
         @Parameterized.Parameters(name = "{0}")
         fun scenarios(): List<Array<Any>> = visualScenario_T5(
             "weekly-table",
-            "@visual weekly limits use a three-column borderless table",
+            "@visual weekly limits show the app, compact days and fixed outlined actions",
         )
     }
 }
@@ -385,7 +402,7 @@ private fun visualScenario_T5(id: String, title: String): List<Array<Any>> =
 @RunWith(Parameterized::class)
 class DeviceStatusVisualTest_T17(private val title: String) {
     @Test fun liveDeviceStatusAppearsInHeader() {
-        DeviceTestSupport_T4.requireTargetPhone(allowRealme = true)
+        DeviceTestSupport_T4.requireTargetPhone()
         DeviceTestSupport_T4.requireDeviceOwner()
         DeviceTestSupport_T4.requireUsageAccess()
         val context = DeviceTestSupport_T4.context

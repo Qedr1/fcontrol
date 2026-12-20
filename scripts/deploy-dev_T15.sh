@@ -16,6 +16,14 @@ fail() {
     exit "${2:-1}"
 }
 
+apk_digest() {
+    if command -v sha256sum >/dev/null; then
+        sha256sum "$1"
+    else
+        shasum -a 256 "$1"
+    fi
+}
+
 readonly USAGE="Usage: $0 [dist|all|--tests-only|--provision]"
 [[ $# -le 1 ]] || fail "$USAGE" 2
 case "$MODE" in
@@ -23,7 +31,7 @@ case "$MODE" in
         apk=dist/fcontrol.apk
         # Compare the complete entry so a checksum for a different file cannot authorize installation.
         [[ -s "$apk" && -f "$apk.sha256" ]] || fail "Missing $apk or $apk.sha256" 6
-        digest="$(sha256sum "$apk")"
+        digest="$(apk_digest "$apk")"
         [[ "$digest" == "$(<"$apk.sha256")" ]] || fail "SHA-256 mismatch for $apk" 6
         echo "SHA-256 OK  $apk"
         ;;
@@ -32,20 +40,35 @@ case "$MODE" in
         if [[ "$MODE" == all ]]; then
             apk=app/build/outputs/apk/debug/app-debug.apk
             [[ -s "$apk" ]] || fail "Build :app:assembleDebug first." 6
-            digest="$(sha256sum "$apk")"
+            digest="$(apk_digest "$apk")"
         fi
         ;;
     *) fail "$USAGE" 2 ;;
 esac
 
+targets="$(adb devices | tr -d '\r' | awk 'NR > 1 && NF >= 2 {print $1, $2}')"
+[[ -n "$targets" ]] || fail "No device found. Connect a phone and enable USB debugging." 2
 serial="${ANDROID_SERIAL:-}"
-if [[ -z "$serial" && "$MODE" == --provision ]]; then
-    serial="$(adb get-serialno)"
+if [[ -z "$serial" ]]; then
+    if [[ "$targets" == *$'\n'* ]]; then
+        printf '%s\n' "$targets" >&2
+        read -r -p "Enter the device ID from the first column: " serial || fail "Select one device." 2
+    else
+        serial="${targets%% *}"
+    fi
 fi
-[[ -n "$serial" && "$serial" != unknown ]] || fail "Set ANDROID_SERIAL to the target device serial." 2
+state="$(while read -r id status; do
+    if [[ "$id" == "$serial" ]]; then printf '%s\n' "$status"; fi
+done <<< "$targets")"
+case "$state" in
+    device) ;;
+    unauthorized) fail "Unlock the phone and authorize USB debugging." 2 ;;
+    no) fail "No USB permissions. Check the udev rules and group membership." 2 ;;
+    *) fail "Device '$serial' is missing, offline or ambiguous. Check adb devices." 2 ;;
+esac
 device=(adb -s "$serial")
-device_model="$("${device[@]}" shell getprop ro.product.model | tr -d '\r')"
-[[ "$device_model" == SM-G9910 ]] || fail "Expected SM-G9910, got $device_model" 3
+sdk="$("${device[@]}" shell getprop ro.build.version.sdk | tr -d '\r')"
+[[ "$sdk" =~ ^[0-9]+$ && "$sdk" -ge 33 ]] || fail "Android 13 or later is required." 3
 [[ "$("${device[@]}" shell am get-current-user | tr -d '\r')" == 0 ]] || fail "Switch to Android user 0." 3
 
 has_owner() {
@@ -59,7 +82,7 @@ if has_owner "$owner"; then
     lock_state="$("${device[@]}" shell dumpsys activity activities)"
     [[ "$lock_state" =~ mLockTaskModeState=NONE([[:space:]]|$) ]] ||
         fail "Exit child mode through the parent PIN before installing." 5
-elif [[ "$MODE" == --provision && "$owner" == *"no owners"* ]]; then
+elif [[ "$MODE" == --provision && "$owner" =~ ^[[:space:]]*no[[:space:]]+owners[[:space:]]*$ ]]; then
     accounts="$("${device[@]}" shell dumpsys account | tr -d '\r' | awk '/^[[:space:]]*Accounts:[[:space:]]+[0-9]+[[:space:]]*$/ {print $2}')"
     [[ "$accounts" == 0 ]] || fail "First setup requires a single account-free user. Check Android accounts." 4
     assign_owner=true
@@ -75,7 +98,7 @@ if [[ "$MODE" != --tests-only ]]; then
     [[ "$installed_sha" == "${digest%% *}" ]] || fail "Installed APK differs from $apk." 8
 
     if [[ "$assign_owner" == true ]]; then
-        "${device[@]}" shell dpm set-device-owner "$ADMIN"
+        "${device[@]}" shell dpm set-device-owner --user 0 "$ADMIN"
     fi
     verified_owner="$("${device[@]}" shell dpm list-owners)"
     has_owner "$verified_owner" || fail "Device Owner verification failed." 4
@@ -91,7 +114,8 @@ if [[ "$MODE" != --tests-only ]]; then
         done
     done
     if [[ "$MODE" == --provision ]]; then
-        "${device[@]}" shell am start -W -n ru.fcontrol/.ui.MainActivity_T4
+        launch="$("${device[@]}" shell am start -W -n ru.fcontrol/.ui.MainActivity_T4)"
+        [[ "$launch" == *"Status: ok"* ]] || fail "Could not start fcontrol: $launch" 10
     fi
     echo "Verified $apk, Device Owner and notification access."
 fi

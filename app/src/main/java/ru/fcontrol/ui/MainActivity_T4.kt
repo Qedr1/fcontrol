@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,7 +42,6 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -49,9 +50,9 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -191,7 +192,14 @@ private fun FcontrolRoot_T4(
             Screen_T4.PIN -> PinEntryScreen_T4(state.error, state.pinLockedUntilMillis, state.busy, viewModel)
             Screen_T4.ADMIN -> AdminScreen_T4(state.dashboard, state.notice, state.error, state.busy, viewModel, exitChildMode)
             Screen_T4.ADD_APP -> AddAppScreen_T4(state.launchableApps, state.error, state.busy, viewModel)
-            Screen_T4.LIMITS -> LimitsScreen_T4(state.selectedLimits, state.error, state.busy, viewModel)
+            Screen_T4.LIMITS -> LimitsScreen_T4(
+                appName = state.dashboard.apps.firstOrNull { it.packageName == state.selectedPackage }?.label
+                    ?: requireNotNull(state.selectedPackage),
+                source = state.selectedLimits,
+                error = state.error,
+                busy = state.busy,
+                viewModel = viewModel,
+            )
             Screen_T4.HISTORY -> HistoryScreen_T4(
                 history = state.history,
                 selectedEpochDay = state.selectedHistoryDay,
@@ -221,7 +229,7 @@ private fun SetupScreen_T4(state: UiState_T4, openUsageAccess: () -> Unit) {
         Text(if (state.usageAccess) "Доступ к статистике включён" else "Включите доступ к статистике использования")
         if (!state.usageAccess) {
             Spacer(Modifier.height(16.dp))
-            FcontrolButton_T7(onClick = openUsageAccess) { Text("Открыть доступ к статистике") }
+            FcontrolOutlinedButton_T7(onClick = openUsageAccess) { Text("Открыть доступ к статистике") }
         }
     }
 }
@@ -247,7 +255,7 @@ private fun PinCreateScreen_T4(viewModel: FcontrolViewModel_T4) {
             visualTransformation = PasswordVisualTransformation(),
         )
         Spacer(Modifier.height(16.dp))
-        FcontrolButton_T7(onClick = { viewModel.createPin(pin, confirmation) }, enabled = pin.length == PinVerifier_T4.LENGTH) { Text("Сохранить") }
+        FcontrolOutlinedButton_T7(onClick = { viewModel.createPin(pin, confirmation) }, enabled = pin.length == PinVerifier_T4.LENGTH) { Text("Сохранить") }
     }
 }
 
@@ -291,22 +299,24 @@ private fun ChildScreen_T4(dashboard: Dashboard_T4, status: DeviceStatus_T17, vi
     }
     Scaffold(
         topBar = { DashboardHeader_T4(status, viewModel::showHistory) },
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = viewModel::requestAdmin,
-                modifier = Modifier.semantics { contentDescription = "Настройки" },
-                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                contentColor = MaterialTheme.colorScheme.primary,
+        bottomBar = {
+            Row(
+                Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.Center,
             ) {
-                Icon(Icons.Default.AdminPanelSettings, "Настройки")
+                FcontrolOutlinedButton_T7(onClick = viewModel::requestAdmin) {
+                    Icon(Icons.Default.AdminPanelSettings, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Настройки")
+                }
             }
         },
     ) { padding ->
         LazyVerticalGrid(
             columns = GridCells.Adaptive(120.dp),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             modifier = Modifier.padding(padding),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             items(dashboard.apps, key = ManagedApp_T4::packageName) { app ->
@@ -327,7 +337,7 @@ private fun ChildScreen_T4(dashboard: Dashboard_T4, status: DeviceStatus_T17, vi
                         ),
                 ) {
                     Column(
-                        Modifier.fillMaxWidth().padding(12.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
@@ -421,7 +431,7 @@ private fun DashboardHeader_T4(status: DeviceStatus_T17, showHistory: () -> Unit
                     Text(battery, Modifier.padding(end = 3.dp), color = active,
                         style = MaterialTheme.typography.labelMedium, maxLines = 1)
                 }
-                IconButton(onClick = showHistory) { Icon(Icons.Default.History, "История") }
+                FcontrolIconButton_T25(onClick = showHistory) { Icon(Icons.Default.History, "История") }
             }
         },
     )
@@ -447,74 +457,73 @@ private fun AdminScreen_T4(
         topBar = {
             TopAppBar(
                 title = { Text("Настройки") },
-                navigationIcon = { IconButton(onClick = viewModel::showChild) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
-                actions = { IconButton(onClick = viewModel::showHistory) { Icon(Icons.Default.History, "История") } },
+                navigationIcon = { FcontrolIconButton_T25(onClick = viewModel::showChild) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
+                actions = {
+                    FcontrolIconButton_T25(onClick = { viewModel.showAddApp() }) {
+                        Icon(Icons.Default.Add, "Добавить приложение")
+                    }
+                    FcontrolIconButton_T25(onClick = viewModel::showHistory) { Icon(Icons.Default.History, "История") }
+                },
             )
         },
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = { viewModel.showAddApp() },
-                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                contentColor = MaterialTheme.colorScheme.primary,
-            ) { Icon(Icons.Default.Add, "Добавить приложение") }
-        },
     ) { padding ->
-        LazyColumn(
-            Modifier.padding(padding),
-            contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 96.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(dashboard.apps, key = ManagedApp_T4::packageName) { app ->
-                Card(
-                    onClick = { viewModel.editLimits(app.packageName) },
-                    modifier = Modifier.semantics { contentDescription = "Лимиты ${app.packageName}" },
-                    colors = fcontrolCardColors_T7(),
-                ) {
-                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        AppIcon_T4(app.packageName)
-                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                            Text(app.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(if (app.unlimited) "Без лимита" else "${app.limitMinutes} минут")
-                        }
-                        Row(horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(enabled = !busy, onClick = { renaming = app }) {
-                                Icon(Icons.Default.Edit, "Переименовать ${app.packageName}")
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            LazyColumn(
+                Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(dashboard.apps, key = ManagedApp_T4::packageName) { app ->
+                    Card(
+                        onClick = { viewModel.editLimits(app.packageName) },
+                        modifier = Modifier.semantics { contentDescription = "Лимиты ${app.packageName}" },
+                        colors = fcontrolCardColors_T7(),
+                    ) {
+                        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            AppIcon_T4(app.packageName)
+                            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                Text(app.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(if (app.unlimited) "Без лимита" else "${app.limitMinutes} минут")
                             }
-                            IconButton(enabled = !busy, onClick = { viewModel.removeApp(app.packageName) }) {
-                                Icon(Icons.Default.Delete, "Удалить ${app.packageName}")
+                            Row(horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                                FcontrolIconButton_T25(enabled = !busy, onClick = { renaming = app }) {
+                                    Icon(Icons.Default.Edit, "Переименовать ${app.packageName}")
+                                }
+                                FcontrolIconButton_T25(enabled = !busy, onClick = { viewModel.removeApp(app.packageName) }) {
+                                    Icon(Icons.Default.Delete, "Удалить ${app.packageName}")
+                                }
                             }
                         }
                     }
                 }
             }
-            item {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .semantics { contentDescription = "Родительские действия" },
-                    colors = fcontrolCardColors_T7(),
+            Card(
+                modifier = Modifier
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .fillMaxWidth()
+                    .semantics { contentDescription = "Родительские действия" },
+                colors = fcontrolCardColors_T7(),
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Column(
-                        Modifier.fillMaxWidth().padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    Text("Управление", style = MaterialTheme.typography.titleMedium)
+                    notice?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Text("Управление", style = MaterialTheme.typography.titleMedium)
-                        notice?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            FcontrolOutlinedButton_T7(
-                                onClick = viewModel::showChangePin,
-                                modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(horizontal = 8.dp),
-                            ) { Text("Сменить PIN", maxLines = 1) }
-                            FcontrolOutlinedButton_T7(
-                                onClick = exitChildMode,
-                                modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(horizontal = 8.dp),
-                            ) { Text("Выйти") }
-                        }
+                        FcontrolOutlinedButton_T7(
+                            onClick = viewModel::showChangePin,
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                        ) { Text("Сменить PIN", maxLines = 1) }
+                        FcontrolOutlinedButton_T7(
+                            onClick = exitChildMode,
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                        ) { Text("Выйти") }
                     }
                 }
             }
@@ -543,7 +552,7 @@ private fun RenameAppDialog_T17(
             }
         },
         confirmButton = {
-            FcontrolButton_T7(enabled = !busy && name.isNotBlank(), onClick = { onSave(name) }) { Text("Сохранить") }
+            FcontrolOutlinedButton_T7(enabled = !busy && name.isNotBlank(), onClick = { onSave(name) }) { Text("Сохранить") }
         },
         dismissButton = {
             FcontrolOutlinedButton_T7(enabled = !busy, onClick = onDismiss) { Text("Отмена") }
@@ -564,7 +573,7 @@ private fun AddAppScreen_T4(apps: List<LaunchableApp_T4>, error: String?, busy: 
     Scaffold(topBar = {
         TopAppBar(
             title = { Text("Добавить приложение") },
-            navigationIcon = { IconButton(onClick = viewModel::showAdmin) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
+            navigationIcon = { FcontrolIconButton_T25(onClick = viewModel::showAdmin) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
         )
     }) { padding ->
         Column(Modifier.padding(padding).padding(16.dp)) {
@@ -589,7 +598,7 @@ private fun AddAppScreen_T4(apps: List<LaunchableApp_T4>, error: String?, busy: 
                                 Text(app.label)
                                 if (app.added) Text("Добавлено", style = MaterialTheme.typography.bodySmall)
                             }
-                            IconButton(enabled = !busy, onClick = { renaming = app }) {
+                            FcontrolIconButton_T25(enabled = !busy, onClick = { renaming = app }) {
                                 Icon(Icons.Default.Edit, "Переименовать ${app.packageName}")
                             }
                         }
@@ -602,7 +611,13 @@ private fun AddAppScreen_T4(apps: List<LaunchableApp_T4>, error: String?, busy: 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun LimitsScreen_T4(source: List<DailyLimitEntity_T4>, error: String?, busy: Boolean, viewModel: FcontrolViewModel_T4) {
+private fun LimitsScreen_T4(
+    appName: String,
+    source: List<DailyLimitEntity_T4>,
+    error: String?,
+    busy: Boolean,
+    viewModel: FcontrolViewModel_T4,
+) {
     val values = remember(source) {
         mutableStateListOf<Pair<Int, Boolean>>().apply {
             addAll((1..7).map { day -> source.firstOrNull { it.dayOfWeek == day }?.let { it.minutes to it.unlimited } ?: (60 to false) })
@@ -617,72 +632,85 @@ private fun LimitsScreen_T4(source: List<DailyLimitEntity_T4>, error: String?, b
         }
     }
     var timeError by remember(source) { mutableStateOf<String?>(null) }
-    Scaffold(topBar = {
+    Scaffold(modifier = Modifier.imePadding(), topBar = {
         TopAppBar(
-            title = { Text("Недельные лимиты") },
-            navigationIcon = { IconButton(onClick = viewModel::showAdmin) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
+            title = {
+                Column {
+                    Text("Недельные лимиты", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        appName,
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.bodyLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            },
+            navigationIcon = { FcontrolIconButton_T25(onClick = viewModel::showAdmin) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
         )
     }) { padding ->
-        Column(Modifier.padding(padding).padding(16.dp).verticalScroll(rememberScrollState())) {
-            Text("Период действует и при «Без лимита». 00:00–24:00 — весь день.",
-                style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 8.dp))
-            Row(
-                Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("День", Modifier.weight(1f))
-                Text("Лимит", Modifier.width(80.dp), textAlign = TextAlign.Center)
-                Text("Без лимита", Modifier.width(128.dp), textAlign = TextAlign.Center)
-            }
-            DAY_NAMES_T4.forEachIndexed { index, name ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(name, Modifier.weight(1f))
-                    BasicTextField(
-                        value = values[index].first.toString(),
-                        onValueChange = { text -> values[index] = (text.filter(Char::isDigit).toIntOrNull() ?: 0) to values[index].second },
-                        enabled = !values[index].second,
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        textStyle = MaterialTheme.typography.bodyLarge.merge(
-                            TextStyle(
-                                color = if (values[index].second) {
-                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                                textAlign = TextAlign.Center,
-                            ),
-                        ),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        modifier = Modifier.width(80.dp).height(48.dp)
-                            .semantics { contentDescription = "Лимит минут день ${index + 1}" },
-                        decorationBox = { innerTextField ->
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { innerTextField() }
-                        },
-                    )
-                    Box(Modifier.width(128.dp), contentAlignment = Alignment.Center) {
-                        Switch(
-                            checked = values[index].second,
-                            onCheckedChange = { values[index] = values[index].first to it },
-                            modifier = Modifier.semantics { contentDescription = "Без лимита день ${index + 1}" },
-                        )
-                    }
+        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                Text("Период действует и при «Без лимита». 00:00–24:00 — весь день.",
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 8.dp))
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("День", Modifier.weight(1f))
+                    Text("Лимит", Modifier.width(80.dp), textAlign = TextAlign.Center)
+                    Text("Без лимита", Modifier.width(128.dp), textAlign = TextAlign.Center)
                 }
-                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("С")
-                    PeriodTimeField_T17(periods[index].first, { periods[index] = it to periods[index].second },
-                        "Начало периода день ${index + 1}", Modifier.weight(1f))
-                    Text("до")
-                    PeriodTimeField_T17(periods[index].second, { periods[index] = periods[index].first to it },
-                        "Конец периода день ${index + 1}", Modifier.weight(1f))
+                DAY_NAMES_T4.forEachIndexed { index, name ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(name, Modifier.weight(1f))
+                        BasicTextField(
+                            value = values[index].first.toString(),
+                            onValueChange = { text -> values[index] = (text.filter(Char::isDigit).toIntOrNull() ?: 0) to values[index].second },
+                            enabled = !values[index].second,
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            textStyle = MaterialTheme.typography.bodyLarge.merge(
+                                TextStyle(
+                                    color = if (values[index].second) {
+                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    textAlign = TextAlign.Center,
+                                ),
+                            ),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            modifier = Modifier.width(80.dp).height(48.dp)
+                                .semantics { contentDescription = "Лимит минут день ${index + 1}" },
+                            decorationBox = { innerTextField ->
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { innerTextField() }
+                            },
+                        )
+                        Box(Modifier.width(128.dp), contentAlignment = Alignment.Center) {
+                            Switch(
+                                checked = values[index].second,
+                                onCheckedChange = { values[index] = values[index].first to it },
+                                modifier = Modifier.semantics { contentDescription = "Без лимита день ${index + 1}" },
+                            )
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("С")
+                        PeriodTimeField_T17(periods[index].first, { periods[index] = it to periods[index].second },
+                            "Начало периода день ${index + 1}", Modifier.weight(1f))
+                        Text("до")
+                        PeriodTimeField_T17(periods[index].second, { periods[index] = periods[index].first to it },
+                            "Конец периода день ${index + 1}", Modifier.weight(1f))
+                    }
                 }
             }
             (timeError ?: error)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Column(
                 Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 FcontrolOutlinedButton_T7(onClick = {
                     val monday = values.first()
@@ -755,7 +783,7 @@ private fun ChangePinScreen_T5(error: String?, viewModel: FcontrolViewModel_T4) 
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             FcontrolOutlinedButton_T7(onClick = viewModel::showAdmin) { Text("Назад") }
-            FcontrolButton_T7(
+            FcontrolOutlinedButton_T7(
                 onClick = { viewModel.changePin(currentPin, newPin, confirmation) },
                 enabled = currentPin.length == PinVerifier_T4.LENGTH && newPin.length == PinVerifier_T4.LENGTH && confirmation.length == PinVerifier_T4.LENGTH,
             ) {
@@ -785,7 +813,7 @@ private fun HistoryScreen_T4(
                 )
             },
             navigationIcon = {
-                IconButton(onClick = viewModel::backHistory) {
+                FcontrolIconButton_T25(onClick = viewModel::backHistory) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад")
                 }
             },
@@ -880,22 +908,22 @@ private fun historySessionTitle_T6(startedAtMillis: Long, endedAtMillis: Long, d
 }
 
 @Composable
-private fun FcontrolButton_T7(
+private fun buttonBorder_T25(enabled: Boolean = true) = BorderStroke(
+    1.dp,
+    if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+)
+
+@Composable
+private fun FcontrolIconButton_T25(
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    content: @Composable RowScope.() -> Unit,
+    content: @Composable () -> Unit,
 ) {
-    Button(
+    OutlinedIconButton(
         onClick = onClick,
-        modifier = modifier,
         enabled = enabled,
-        colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-            contentColor = MaterialTheme.colorScheme.primary,
-            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f),
-            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
-        ),
+        border = buttonBorder_T25(enabled),
+        colors = IconButtonDefaults.outlinedIconButtonColors(contentColor = MaterialTheme.colorScheme.primary),
         content = content,
     )
 }
@@ -918,10 +946,7 @@ private fun FcontrolOutlinedButton_T7(
             disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f),
             disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
         ),
-        border = BorderStroke(
-            1.dp,
-            if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-        ),
+        border = buttonBorder_T25(enabled),
         contentPadding = contentPadding,
         content = content,
     )

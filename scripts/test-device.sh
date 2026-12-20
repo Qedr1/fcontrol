@@ -1,21 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-readonly EXPECTED_MODEL="SM-G9910"
-readonly PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+readonly PROJECT_DIR
 readonly GRADLEW="${PROJECT_DIR}/gradlew_T4"
 readonly TEST_REGISTRY="${PROJECT_DIR}/app/src/androidTest/functional-tests_T4.tsv"
-readonly TEST_REPORT="${PROJECT_DIR}/app/build/outputs/androidTest-results/connected/debug/TEST-SM-G9910 - 14.xml"
+readonly REPORT_DIR="${PROJECT_DIR}/app/build/outputs/androidTest-results/connected/debug"
 readonly APP_APK="${PROJECT_DIR}/app/build/outputs/apk/debug/app-debug.apk"
 readonly TEST_APK="${PROJECT_DIR}/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
 readonly ORCHESTRATOR_APK="/root/.gradle/caches/modules-2/files-2.1/androidx.test/orchestrator/1.6.1/1bebfe617034ce61d85192c0dcebf884cff77b99/orchestrator-1.6.1.apk"
 readonly TEST_SERVICES_APK="/root/.gradle/caches/modules-2/files-2.1/androidx.test.services/test-services/1.6.0/bb413f9b14b0bb96c17f3b1c6411845b4dcbcc03/test-services-1.6.0.apk"
 
-device_model="$(adb shell getprop ro.product.model | tr -d '\r')"
-if [[ "${device_model}" != "${EXPECTED_MODEL}" ]]; then
-    echo "Отказ: тесты разрешены только на ${EXPECTED_MODEL}." >&2
-    exit 2
-fi
+# The full test suite clears app data and reboots the selected test device.
+: "${ANDROID_SERIAL:?Укажите ANDROID_SERIAL тестового устройства. Прогон удалит данные приложения и перезагрузит устройство.}"
+[[ "$(adb get-serialno)" == "$ANDROID_SERIAL" ]] || exit 2
+[[ "$(adb shell am get-current-user | tr -d '\r')" == 0 ]] || { echo "Требуется пользователь Android 0." >&2; exit 2; }
 
 original_stay_on="$(adb shell settings get global stay_on_while_plugged_in | tr -d '\r')"
 original_screen_timeout="$(adb shell settings get system screen_off_timeout | tr -d '\r')"
@@ -37,6 +36,8 @@ adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 
 if [[ "${1:-}" == "--negative-control" ]]; then
+    started="$(mktemp)"
+    trap 'rm -f -- "$started"; restore_display_policy' EXIT
     set +e
     ANDROID_HOME=/opt/android-sdk "${GRADLEW}" :app:connectedDebugAndroidTest
     test_status=$?
@@ -46,6 +47,12 @@ if [[ "${1:-}" == "--negative-control" ]]; then
         exit 3
     fi
     expected_count="$(awk 'NR > 1 && NF { count++ } END { print count + 0 }' "${TEST_REGISTRY}")"
+    reports=()
+    for file in "$REPORT_DIR"/TEST-*.xml; do
+        if [[ -f "$file" && "$file" -nt "$started" ]]; then reports+=("$file"); fi
+    done
+    [[ ${#reports[@]} == 1 ]] || { echo "Ожидается один новый отчёт Gradle." >&2; exit 5; }
+    TEST_REPORT="${reports[0]}"
     report_tests="$(head -n 2 "${TEST_REPORT}" | rg -o 'tests="[0-9]+"' | head -n 1 | rg -o '[0-9]+')"
     report_failures="$(head -n 2 "${TEST_REPORT}" | rg -o 'failures="[0-9]+"' | head -n 1 | rg -o '[0-9]+')"
     if [[ "${report_tests}" != "${expected_count}" || "${report_failures}" != "${expected_count}" ]]; then
@@ -82,6 +89,8 @@ adb install -r -t "${TEST_SERVICES_APK}"
 adb install -r -t "${ORCHESTRATOR_APK}"
 adb install -r -t "${TEST_APK}"
 
+# Resolve the package on the phone.
+# shellcheck disable=SC2016
 test_output="$(adb shell 'CLASSPATH=$(pm path androidx.test.services) app_process / androidx.test.services.shellexecutor.ShellMain am instrument -w -e clearPackageData true -e targetInstrumentation ru.fcontrol.test/androidx.test.runner.AndroidJUnitRunner androidx.test.orchestrator/.AndroidTestOrchestrator')"
 echo "${test_output}"
 expected_count="$(awk 'NR > 1 && NF { count++ } END { print count + 0 }' "${TEST_REGISTRY}")"

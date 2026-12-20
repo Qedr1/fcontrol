@@ -39,7 +39,7 @@ class MediaUsageTest_T24 {
     private lateinit var controller: MediaController
 
     @Before fun prepare() {
-        DeviceTestSupport_T4.requireTargetPhone(allowRealme = true)
+        DeviceTestSupport_T4.requireTargetPhone()
         DeviceTestSupport_T4.requireDeviceOwner()
         DeviceTestSupport_T4.requireUsageAccess()
         check(power.isInteractive && !keyguard.isKeyguardLocked)

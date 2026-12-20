@@ -40,10 +40,9 @@ object DeviceTestSupport_T4 {
     val device: UiDevice
         get() = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
 
-    fun requireTargetPhone(allowRealme: Boolean = false) {
-        val model = android.os.Build.MODEL
-        require(model == "SM-G9910" || (allowRealme && model == "RMX5303")) {
-            "Тест не разрешён на модели $model"
+    fun requireTargetPhone() {
+        require(context.getSystemService(android.os.UserManager::class.java).isSystemUser) {
+            "Для тестов нужен основной пользователь Android"
         }
     }
 
@@ -81,17 +80,16 @@ object DeviceTestSupport_T4 {
         val packageManager = context.packageManager
         val excluded = defaultApps().mapTo(mutableSetOf()) { it.packageName }.apply {
             add(context.packageName)
-            add("com.sec.android.app.launcher")
+            packageManager.queryIntentActivities(
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_ALL,
+            ).mapTo(this) { it.activityInfo.packageName }
             add("com.android.settings")
         }
         val launchables = packageManager.queryIntentActivities(
             Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
             PackageManager.MATCH_ALL,
         )
-        val preferred = listOf("com.sec.android.app.clockpackage", "com.sec.android.app.calculator", "com.android.chrome")
-        val ordered = (preferred.mapNotNull { packageName ->
-            launchables.firstOrNull { it.activityInfo.packageName == packageName }
-        } + launchables)
+        val ordered = launchables
             .distinctBy { it.activityInfo.packageName }
             .filterNot { it.activityInfo.packageName in excluded }
             .take(count)
@@ -135,10 +133,15 @@ object DeviceTestSupport_T4 {
         device.waitForIdle()
     }
 
-    val systemHomeFixture_T12 = ComponentName(
-        "com.sec.android.app.launcher",
-        "com.sec.android.app.launcher.activities.LauncherActivity",
-    )
+    val systemHomeFixture_T12: ComponentName by lazy {
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val flags = PackageManager.MATCH_DEFAULT_ONLY or PackageManager.MATCH_SYSTEM_ONLY
+        val resolved = checkNotNull(context.packageManager.resolveActivity(home, flags)) {
+            "Не найден штатный лаунчер"
+        }
+        check(resolved.priority >= 0 && resolved.activityInfo.packageName != context.packageName)
+        ComponentName(resolved.activityInfo.packageName, resolved.activityInfo.name)
+    }
 
     fun resolvedHome_T12(): ComponentName? = context.packageManager.resolveActivity(
         Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),

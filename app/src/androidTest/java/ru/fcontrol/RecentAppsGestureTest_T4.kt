@@ -76,7 +76,7 @@ class RecentAppsGestureTest_T4 : FunctionalDeviceTest_T4() {
 
         assertTrue("fcontrol потерял фокус $stage", DeviceTestSupport_T4.waitForPackage(packageName, 3_000L))
         assertFalse(
-            "Samsung Overview получил фокус $stage",
+            "Экран недавних приложений получил фокус $stage",
             windowState.lineSequence()
                 .filter { it.contains("mCurrentFocus=") || it.contains("mFocusedApp=") }
                 .any { it.contains("com.android.quickstep.RecentsActivity") },
