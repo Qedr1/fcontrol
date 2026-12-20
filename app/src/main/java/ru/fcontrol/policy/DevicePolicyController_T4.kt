@@ -12,6 +12,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.media.session.MediaController
+import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.Build
 import android.os.Process
@@ -19,6 +21,7 @@ import android.os.UserManager
 import android.provider.Settings
 import android.telecom.TelecomManager
 import android.telecom.InCallService
+import android.util.Log
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -170,10 +173,21 @@ class DevicePolicyController_T4(private val context: Context) {
     }
 
     @Synchronized
-    fun enforceUsageLimit(packageName: String, allowedPackages: Collection<String>) {
+    fun enforceUsageLimits(blockedForeground: String?, blockedPlayers: List<MediaController>) {
         if (!isDeviceOwner() || !homeSessionActive || !mutableChildSessionActive.value) return
-        updateNormalAllowlist(allowedPackages)
-        if (incomingCalls.values.none { packageName in it }) bringHome()
+        for (player in blockedPlayers) {
+            try {
+                val state = player.playbackState ?: continue
+                if (state.state != PlaybackState.STATE_PLAYING) continue
+                val controls = player.transportControls
+                val supportsPause = state.actions and (PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE) != 0L
+                val supportsStop = state.actions and PlaybackState.ACTION_STOP != 0L
+                if (supportsStop && !supportsPause) controls.stop() else controls.pause()
+            } catch (error: SecurityException) {
+                Log.w("DevicePolicy_T4", "Media control denied for ${player.packageName}", error)
+            }
+        }
+        if (blockedForeground != null && incomingCalls.values.none { blockedForeground in it }) bringHome()
     }
 
     private fun updateNormalAllowlist(allowedPackages: Collection<String>) {

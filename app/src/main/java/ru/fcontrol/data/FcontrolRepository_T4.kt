@@ -227,30 +227,45 @@ class FcontrolRepository_T4(
         sessionId: Long?,
     ): Long? {
         if (elapsedMillis <= 0L) return sessionId
+        return recordUsageSessions(
+            date,
+            mapOf(packageName to UsageSession_T6(startedAtMillis, endedAtMillis, elapsedMillis)),
+            if (sessionId == null) emptyMap() else mapOf(packageName to sessionId),
+        ).getValue(packageName)
+    }
+
+    suspend fun recordUsageSessions(
+        date: LocalDate,
+        intervals: Map<String, UsageSession_T6>,
+        previousIds: Map<String, Long>,
+    ): Map<String, Long> {
         val epochDay = date.toEpochDay()
-        val normalizedEnd = endedAtMillis.coerceAtLeast(startedAtMillis)
         return usageMutex.withLock {
             database.withTransaction {
-                addUsageInternal(packageName, elapsedMillis, epochDay)
-                val existing = sessionId?.let { dao.usageSession(it) }
-                if (existing != null && existing.packageName == packageName && existing.epochDay == epochDay) {
-                    dao.updateUsageSession(
-                        existing.copy(
-                            endedAtMillis = maxOf(existing.endedAtMillis, normalizedEnd),
-                            durationMillis = existing.durationMillis + elapsedMillis,
-                        ),
-                    )
-                    existing.id
-                } else {
-                    dao.insertUsageSession(
-                        UsageSessionEntity_T6(
-                            packageName = packageName,
-                            epochDay = epochDay,
-                            startedAtMillis = startedAtMillis.coerceAtMost(normalizedEnd),
-                            endedAtMillis = normalizedEnd,
-                            durationMillis = elapsedMillis,
-                        ),
-                    )
+                intervals.mapValues { (packageName, interval) ->
+                    val (start, end, duration) = interval
+                    require(duration > 0L)
+                    addUsageInternal(packageName, duration, epochDay)
+                    val existing = previousIds[packageName]?.let { dao.usageSession(it) }
+                    if (existing != null && existing.packageName == packageName && existing.epochDay == epochDay) {
+                        dao.updateUsageSession(
+                            existing.copy(
+                                endedAtMillis = maxOf(existing.endedAtMillis, end, start),
+                                durationMillis = existing.durationMillis + duration,
+                            ),
+                        )
+                        existing.id
+                    } else {
+                        dao.insertUsageSession(
+                            UsageSessionEntity_T6(
+                                packageName = packageName,
+                                epochDay = epochDay,
+                                startedAtMillis = start,
+                                endedAtMillis = maxOf(start, end),
+                                durationMillis = duration,
+                            ),
+                        )
+                    }
                 }
             }
         }
@@ -262,10 +277,10 @@ class FcontrolRepository_T4(
         return managedApp(app, date ?: now.toLocalDate(), time ?: now.toLocalTime())
     }
 
-    suspend fun history(): List<DailyHistory_T4> {
+    suspend fun history(): List<DailyHistory_T4> = database.withTransaction {
         val labels = dao.managedApps().associate { it.packageName to it.label }
         val sessions = dao.usageSessions().groupBy { it.epochDay to it.packageName }
-        return dao.usageHistory()
+        dao.usageHistory()
             .groupBy(DailyUsageEntity_T4::epochDay)
             .map { (epochDay, usageRows) ->
                 val apps = usageRows.map { usage ->

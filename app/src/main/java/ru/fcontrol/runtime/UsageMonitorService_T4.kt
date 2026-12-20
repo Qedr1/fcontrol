@@ -1,5 +1,6 @@
 package ru.fcontrol.runtime
 
+import android.app.KeyguardManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
@@ -18,12 +19,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import ru.fcontrol.R
+import ru.fcontrol.domain.UsageSession_T6
+import ru.fcontrol.domain.UsageWindow_T24
 import ru.fcontrol.fcontrolApplication_T4
-import java.time.LocalDate
+import java.time.Instant
 import java.time.ZoneId
 
 class UsageMonitorService_T4 : Service() {
@@ -33,11 +35,6 @@ class UsageMonitorService_T4 : Service() {
     private var monitorJob: Job? = null
     private var activePackage: String? = null
     private var lastEventTimestamp = 0L
-    private var lastTickElapsed = 0L
-    private var lastObservedDate = LocalDate.now()
-    private var activeSessionId: Long? = null
-    private var activeSessionPackage: String? = null
-    private var activeSessionDate: LocalDate? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -62,7 +59,6 @@ class UsageMonitorService_T4 : Service() {
             foregroundServiceType,
         )
         lastEventTimestamp = System.currentTimeMillis() - 86_400_000L
-        lastTickElapsed = SystemClock.elapsedRealtime()
         monitorJob = scope.launch { monitor() }
     }
 
@@ -76,67 +72,62 @@ class UsageMonitorService_T4 : Service() {
         super.onDestroy()
     }
 
-    private suspend fun monitor() {
+    private suspend fun monitor() = MediaSessions_T24(this).use { media ->
         val app = fcontrolApplication_T4
-        var lastAllowedPackages: Set<String>? = null
+        val repository = app.repository
+        val keyguard = getSystemService(KeyguardManager::class.java)
+        val sessionIds = mutableMapOf<String, Long>()
+        var previous: UsageWindow_T24? = null
+        var lastAllowed: Set<String>? = null
         while (scope.isActive) {
             val nowWall = System.currentTimeMillis()
+            val now = Instant.ofEpochMilli(nowWall).atZone(ZoneId.systemDefault())
+            val elapsed = SystemClock.elapsedRealtime()
             updateActivePackage(lastEventTimestamp, nowWall)
+            val foreground = activePackage?.takeIf {
+                it != packageName && powerManager.isInteractive && !keyguard.isKeyguardLocked
+            }
+            val players = media.playing()
+            val playing = players.mapTo(mutableSetOf()) { it.packageName }
 
-            val nowElapsed = SystemClock.elapsedRealtime()
-            val delta = (nowElapsed - lastTickElapsed).coerceIn(0L, 2_000L)
-            lastTickElapsed = nowElapsed
-            val now = java.time.Instant.ofEpochMilli(nowWall).atZone(ZoneId.systemDefault())
-            val today = now.toLocalDate()
-            if (today != lastObservedDate) {
-                lastObservedDate = today
-                resetActiveSession()
-            }
-            val allowedPackages = app.repository.allowedPackages(today, now.toLocalTime())
-            val allowedSet = allowedPackages.toSet()
-            if (allowedSet != lastAllowedPackages) {
-                app.policyController.refreshAllowlist(allowedPackages)
-                lastAllowedPackages = allowedSet
-            }
-            val packageName = activePackage
-            if (powerManager.isInteractive && packageName != null && packageName != this@UsageMonitorService_T4.packageName) {
-                val managed = app.repository.managedApp(packageName, today, now.toLocalTime())
-                if (managed != null && !managed.blocked) {
-                    if (activeSessionPackage != packageName || activeSessionDate != today) resetActiveSession()
-                    val elapsedSincePeriodStart = now.toLocalTime().toNanoOfDay() / 1_000_000L -
-                        managed.accessPeriod.startMinute * 60_000L
-                    val countedMillis = minOf(delta, elapsedSincePeriodStart.coerceAtLeast(0L))
-                    val startedAtMillis = nowWall - countedMillis
-                    activeSessionId = app.repository.recordUsageSession(
-                        packageName = packageName,
-                        elapsedMillis = countedMillis,
-                        date = today,
-                        startedAtMillis = startedAtMillis,
-                        endedAtMillis = nowWall,
-                        sessionId = activeSessionId,
-                    )
-                    activeSessionPackage = packageName
-                    activeSessionDate = today
-                    val updated = app.repository.managedApp(packageName, today, now.toLocalTime())
-                    if (updated?.blocked == true) {
-                        app.policyController.enforceUsageLimit(packageName, app.repository.allowedPackages(today, now.toLocalTime()))
-                        resetActiveSession()
-                    }
-                } else {
-                    if (managed != null && managed.blocked) {
-                        app.policyController.enforceUsageLimit(packageName, allowedPackages)
-                    }
-                    resetActiveSession()
+            // Finish the old interval before applying the new screen, playback and policy state.
+            previous?.let { window ->
+                val date = window.start.toLocalDate()
+                val start = window.start.toInstant().toEpochMilli()
+                val intervals = window.durationsUntil(elapsed, playing).mapValues { (_, duration) ->
+                    UsageSession_T6(start, start + duration, duration)
                 }
-            } else {
-                resetActiveSession()
+                if (intervals.isNotEmpty()) {
+                    sessionIds.putAll(repository.recordUsageSessions(date, intervals, sessionIds))
+                }
+                if (date != now.toLocalDate()) sessionIds.clear()
             }
-            delay(1_000L)
+
+            val today = now.toLocalDate()
+            val time = now.toLocalTime()
+            val apps = repository.dashboard(today, time).apps
+            val allowed = apps.filterNot { it.blocked }.mapTo(mutableSetOf()) { it.packageName }
+            val managed = apps.associateByTo(mutableMapOf()) { it.packageName }
+            // Removed apps are absent from the dashboard but can retain a running window or player.
+            for (pkg in playing + listOfNotNull(foreground)) {
+                if (pkg !in managed) repository.managedApp(pkg, today, time)?.let { managed[pkg] = it }
+            }
+            val current = UsageWindow_T24(now, elapsed, foreground, playing, managed.values)
+            sessionIds.keys.retainAll(current.countingPackages)
+            previous = current
+            if (allowed != lastAllowed) app.policyController.refreshAllowlist(allowed)
+            if (current.blockedForeground != null || current.blockedPlayers.isNotEmpty()) {
+                app.policyController.enforceUsageLimits(
+                    current.blockedForeground,
+                    players.filter { it.packageName in current.blockedPlayers },
+                )
+            }
+            lastAllowed = allowed
+            media.awaitChange()
         }
     }
 
     private fun updateActivePackage(from: Long, to: Long) {
-        val previous = activePackage
         var observed = activePackage
         val events = usageStatsManager.queryEvents(from, to)
         val event = UsageEvents.Event()
@@ -151,13 +142,6 @@ class UsageMonitorService_T4 : Service() {
             }
         }
         activePackage = observed
-        if (previous != observed) resetActiveSession()
-    }
-
-    private fun resetActiveSession() {
-        activeSessionId = null
-        activeSessionPackage = null
-        activeSessionDate = null
     }
 
     private fun createNotificationChannel() {
