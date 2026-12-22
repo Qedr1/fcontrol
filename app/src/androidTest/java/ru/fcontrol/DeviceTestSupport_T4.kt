@@ -152,6 +152,14 @@ object DeviceTestSupport_T4 {
         override fun apply(searchable: Searchable): Boolean = condition()
     }, 5_000L)
 
+    fun launcherOwnsLockTask(): Boolean {
+        val state = shell("dumpsys activity activities")
+        val root = state.substringAfter("mLockTaskModeTasks=", "").lineSequence()
+            .firstOrNull { it.trimStart().startsWith("#0 ") } ?: return false
+        return "mLockTaskModeState=LOCKED" in state &&
+            root.substringAfter(" A=", "").substringBefore(' ').substringAfter(':') == context.packageName
+    }
+
     fun useSystemHomeFixture_T12() {
         requireTargetPhone()
         requireDeviceOwner()

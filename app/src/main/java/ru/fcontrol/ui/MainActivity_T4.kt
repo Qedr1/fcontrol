@@ -87,6 +87,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.withSaveLayer
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -97,7 +98,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 import kotlinx.coroutines.delay
 import ru.fcontrol.data.DailyLimitEntity_T4
 import ru.fcontrol.domain.DailyHistory_T4
@@ -135,7 +138,7 @@ class MainActivity_T4 : ComponentActivity() {
                         state = state,
                         viewModel = viewModel,
                         openUsageAccess = { fcontrolApplication_T4.policyController.openUsageAccess(this) },
-                        launchApp = { packageName -> fcontrolApplication_T4.policyController.launchAllowed(this, packageName) },
+                        launchApp = { packageName -> policy.launchAllowed(this, packageName) },
                         exitChildMode = {
                             viewModel.markParentMode {
                                 fcontrolApplication_T4.policyController.exitChildMode(this@MainActivity_T4)
@@ -143,12 +146,12 @@ class MainActivity_T4 : ComponentActivity() {
                         },
                     )
                 }
-                LaunchedEffect(state.screen, allowedPackages) {
-                    if (state.screen == Screen_T4.CHILD && state.deviceOwner && state.usageAccess) {
-                        fcontrolApplication_T4.policyController.enterChildMode(
-                            this@MainActivity_T4,
-                            allowedPackages,
-                        )
+                val lifecycleState by lifecycle.currentStateAsState()
+                if (state.screen == Screen_T4.CHILD && state.deviceOwner && state.usageAccess &&
+                    lifecycleState == Lifecycle.State.RESUMED && LocalWindowInfo.current.isWindowFocused
+                ) {
+                    LaunchedEffect(allowedPackages) {
+                        policy.enterChildMode(this@MainActivity_T4, allowedPackages)
                     }
                 }
                 LaunchedEffect(state.screen) {

@@ -3,6 +3,7 @@ package ru.fcontrol
 import android.app.ActivityManager
 import android.content.ComponentName
 import android.content.Intent
+import android.telecom.TelecomManager
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -45,8 +46,7 @@ class ChildSessionTest_T4 : FunctionalDeviceTest_T4() {
                 DeviceTestSupport_T4.resolvedHome_T12() == expectedHome &&
                     DeviceTestSupport_T4.shell("cmd role get-role-holders --user 0 android.app.role.HOME").trim() ==
                     DeviceTestSupport_T4.context.packageName &&
-                    DeviceTestSupport_T4.context.getSystemService(ActivityManager::class.java).lockTaskModeState !=
-                    ActivityManager.LOCK_TASK_MODE_NONE
+                    DeviceTestSupport_T4.launcherOwnsLockTask()
             }) {
                 launchDefects += "childMode=$persistedChildMode: запуск не восстановил детский Home и Lock Task"
             }
@@ -74,11 +74,18 @@ class ChildSessionTest_T4 : FunctionalDeviceTest_T4() {
             DeviceTestSupport_T4.context.fcontrolApplication_T4.repository.isChildMode()
         })
         assertTrue("Дефекты запуска: ${launchDefects.joinToString()}", launchDefects.isEmpty())
+        val dialer = DeviceTestSupport_T4.context.getSystemService(TelecomManager::class.java).defaultDialerPackage
         (DeviceTestSupport_T4.defaultApps() + target).forEach { app ->
             DeviceTestSupport_T4.clickTextOrDescription(app.label)
             assertTrue("Не открылся ${app.packageName}", DeviceTestSupport_T4.waitForPackage(app.packageName))
-            DeviceTestSupport_T4.device.pressHome()
+            assertTrue("Потерян корень Lock Task при запуске ${app.packageName}", DeviceTestSupport_T4.launcherOwnsLockTask())
+            if (app.packageName == dialer) {
+                DeviceTestSupport_T4.device.pressBack()
+            } else {
+                DeviceTestSupport_T4.device.pressHome()
+            }
             assertTrue(DeviceTestSupport_T4.waitForPackage(DeviceTestSupport_T4.context.packageName))
+            assertTrue(DeviceTestSupport_T4.launcherOwnsLockTask())
         }
         DeviceTestSupport_T4.shell("am start -a android.settings.SETTINGS")
         assertFalse(DeviceTestSupport_T4.waitForPackage("com.android.settings", 2_000L))

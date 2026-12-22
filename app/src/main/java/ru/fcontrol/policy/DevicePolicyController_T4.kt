@@ -22,7 +22,9 @@ import android.provider.Settings
 import android.telecom.TelecomManager
 import android.telecom.InCallService
 import android.util.Log
+import androidx.activity.ComponentActivity
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -32,6 +34,7 @@ import ru.fcontrol.ui.MainActivity_T4
 
 class DevicePolicyController_T4(private val context: Context) {
     private val devicePolicyManager = context.getSystemService(DevicePolicyManager::class.java)
+    private val activityManager = context.getSystemService(ActivityManager::class.java)
     private val admin = ComponentName(context, FcontrolDeviceAdminReceiver::class.java)
     private val fcontrolHome = ComponentName(context, MainActivity_T4::class.java)
     private var homeSessionActive = true
@@ -97,11 +100,18 @@ class DevicePolicyController_T4(private val context: Context) {
     }
 
     @Synchronized
-    fun enterChildMode(activity: Activity, allowedPackages: Collection<String>) {
+    fun enterChildMode(activity: ComponentActivity, allowedPackages: Collection<String>) {
         if (!homeSessionActive) return
         applyChildPolicy(allowedPackages)
-        if (devicePolicyManager.isLockTaskPermitted(context.packageName)) {
-            activity.startLockTask()
+        if (activityManager.lockTaskModeState == ActivityManager.LOCK_TASK_MODE_NONE &&
+            devicePolicyManager.isLockTaskPermitted(context.packageName) && activity.isForeground()
+        ) {
+            try {
+                activity.startLockTask()
+            } catch (error: IllegalArgumentException) {
+                // Android can move another task to the front before the binder call arrives.
+                Log.w("DevicePolicy_T4", "Lock Task rejected, retry on foreground return", error)
+            }
         }
         ContextCompat.startForegroundService(context, Intent(context, UsageMonitorService_T4::class.java))
     }
@@ -124,23 +134,27 @@ class DevicePolicyController_T4(private val context: Context) {
         mutableChildSessionActive.value = false
         incomingCalls = emptyMap()
         writeEffectiveAllowlist()
-        if (activity.isInLockTaskMode()) activity.stopLockTask()
+        if (activityManager.lockTaskModeState != ActivityManager.LOCK_TASK_MODE_NONE) activity.stopLockTask()
         makeDefaultHome(systemHome)
         CHILD_RESTRICTIONS.forEach { devicePolicyManager.clearUserRestriction(admin, it) }
         devicePolicyManager.setStatusBarDisabled(admin, false)
         context.stopService(Intent(context, UsageMonitorService_T4::class.java))
         activity.startActivity(home.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        context.getSystemService(ActivityManager::class.java).appTasks.forEach { it.finishAndRemoveTask() }
+        activityManager.appTasks.forEach { it.finishAndRemoveTask() }
     }
 
-    fun launchAllowed(activity: Activity, packageName: String) {
-        check(devicePolicyManager.isLockTaskPermitted(packageName)) { "Пакет не разрешён в Lock Task Mode" }
+    @Synchronized
+    fun launchAllowed(activity: ComponentActivity, packageName: String) {
+        if (!homeSessionActive || !mutableChildSessionActive.value || packageName !in normalAllowedPackages ||
+            !devicePolicyManager.isLockTaskPermitted(packageName)
+        ) return
         val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
             ?: error("У пакета нет запускаемой Activity")
         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        val options = ActivityOptions.makeBasic()
-        options.setLockTaskEnabled(true)
-        activity.startActivity(launchIntent, options.toBundle())
+        // Only the launcher starts Lock Task. A tile must never initiate a new session.
+        if (activity.isForeground() && activityManager.lockTaskModeState == ActivityManager.LOCK_TASK_MODE_LOCKED) {
+            activity.startActivity(launchIntent)
+        }
     }
 
     @Synchronized
@@ -244,8 +258,8 @@ class DevicePolicyController_T4(private val context: Context) {
         addCategory(Intent.CATEGORY_DEFAULT)
     }
 
-    private fun Activity.isInLockTaskMode(): Boolean =
-        getSystemService(android.app.ActivityManager::class.java).lockTaskModeState != android.app.ActivityManager.LOCK_TASK_MODE_NONE
+    private fun ComponentActivity.isForeground(): Boolean =
+        lifecycle.currentState == Lifecycle.State.RESUMED && hasWindowFocus() && !isFinishing && !isDestroyed
 
     companion object {
         private val CHILD_RESTRICTIONS = listOf(
