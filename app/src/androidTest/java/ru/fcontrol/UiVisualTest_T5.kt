@@ -67,6 +67,15 @@ abstract class UiVisualScenario_T5(private val scenario: Scenario_T5) : Function
         assertTrue("Иконка должна находиться над названием", icon.visibleBounds.bottom <= label.visibleBounds.top)
         assertTrue("Название должно находиться над лимитами", label.visibleBounds.bottom <= limits.visibleBounds.top)
         DeviceTestSupport_T4.requireText("∞")
+        val device = DeviceTestSupport_T4.device
+        val settings = requireNode(By.text("Настройки")).visibleBounds
+        val history = requireNode(By.text("История")).visibleBounds
+        assertEquals(1, device.findObjects(By.text("История")).size)
+        assertTrue("В шапке осталась иконка истории", !device.hasObject(By.desc("История")))
+        assertTrue("История должна быть справа от настроек в одной строке",
+            settings.right < history.left && settings.centerY() == history.centerY())
+        assertTrue("Кнопки должны быть под приложениями",
+            limits.visibleBounds.bottom <= minOf(settings.top, history.top))
     }
 
     private fun dashboardShowsTodayLimitAndRemainingMinutes() {
@@ -330,7 +339,7 @@ class ChildDashboardVisualTest_T5(scenario: Scenario_T5) : UiVisualScenario_T5(s
         @Parameterized.Parameters(name = "{0}")
         fun scenarios(): List<Array<Any>> = visualScenario_T5(
             "child-theme",
-            "@visual child dashboard uses dark theme and vertical app tiles",
+            "@visual child dashboard uses dark tiles with Settings and History below",
         )
     }
 }

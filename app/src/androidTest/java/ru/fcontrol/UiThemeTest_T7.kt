@@ -64,9 +64,8 @@ class UiThemeTest_T7 : FunctionalDeviceTest_T4() {
             )
         }
         DeviceTestSupport_T4.launch()
-        val settings = requireNode(By.text("Настройки"))
-        assertTrue("Настройки не должны закрывать приложения",
-            requireNode(By.scrollable(true)).visibleBounds.bottom <= settings.visibleBounds.top)
+        val grid = requireNode(By.scrollable(true)).visibleBounds
+        assertActionRow(grid.bottom, "Настройки", "История")
         DeviceTestSupport_T4.clickTextOrDescription("Настройки")
         DeviceTestSupport_T4.requireText("Родительский доступ")
         DeviceTestSupport_T4.device.findObjects(By.clazz("android.widget.EditText")).first().text = "2468"
@@ -80,7 +79,12 @@ class UiThemeTest_T7 : FunctionalDeviceTest_T4() {
         assertTrue("Список не должен перекрывать управление", list.visibleBounds.bottom <= panelBefore.top)
         val initial = screenshot()
         val firstPackage = apps.first().packageName
-        listOf("Назад", "Добавить приложение", "История", "Переименовать $firstPackage", "Удалить $firstPackage").forEach {
+        assertTrue("История доступна только на главном экране",
+            !DeviceTestSupport_T4.device.hasObject(By.desc("История")) &&
+                !DeviceTestSupport_T4.device.hasObject(By.text("История")))
+        val add = DeviceTestSupport_T4.device.findObjects(By.desc("Добавить приложение")).single()
+        assertTrue("Добавление должно быть только в панели управления", panelBefore.contains(add.visibleBounds))
+        listOf("Назад", "Переименовать $firstPackage", "Удалить $firstPackage").forEach {
             val bounds = requireNode(By.desc(it)).visibleBounds
             val radius = (20 * DeviceTestSupport_T4.context.resources.displayMetrics.density).toInt()
             val x = bounds.centerX()
@@ -109,18 +113,11 @@ class UiThemeTest_T7 : FunctionalDeviceTest_T4() {
         val panel = requireNode(By.desc("Родительские действия"))
         assertTrue("Панель не должна сдвигаться при прокрутке", panel.visibleBounds == panelBefore)
         val title = requireNode(By.text("Управление"))
-        val changePin = requireNode(By.text("Сменить PIN"))
-        val exit = requireNode(By.text("Выйти"))
-
         assertTrue("Заголовок должен находиться внутри плашки", panel.visibleBounds.contains(title.visibleBounds))
-        assertTrue("Смена PIN должна находиться внутри плашки", panel.visibleBounds.contains(changePin.visibleBounds))
-        assertTrue("Выход должен находиться внутри плашки", panel.visibleBounds.contains(exit.visibleBounds))
-        assertTrue("Кнопки должны находиться под заголовком", title.visibleBounds.bottom < changePin.visibleBounds.top)
-        assertTrue("Кнопка смены PIN должна быть слева", changePin.visibleBounds.centerX() < exit.visibleBounds.centerX())
-        assertTrue(
-            "Кнопки должны находиться в одном горизонтальном ряду",
-            abs(changePin.visibleBounds.centerY() - exit.visibleBounds.centerY()) <= 8,
-        )
+        val actions = assertActionRow(title.visibleBounds.bottom, "Добавить", "PIN", "Выйти")
+        val pin = DeviceTestSupport_T4.device.findObjects(By.desc("Сменить PIN")).single()
+        assertTrue("Описание смены PIN должно относиться к средней кнопке", actions[1].contains(pin.visibleBounds))
+        assertTrue("Все кнопки должны помещаться в панели", actions.all { panelBefore.contains(it) })
         val adminScreenshot = screenshot()
         assertColorNear(
             actual = adminScreenshot.getPixel(panel.visibleBounds.right - 24, title.visibleBounds.centerY()),
@@ -128,7 +125,27 @@ class UiThemeTest_T7 : FunctionalDeviceTest_T4() {
             tolerance = 3,
             message = "Плашка управления должна иметь фон #252A31",
         )
-        assertContainsBlueAccent(adminScreenshot, changePin.visibleBounds)
+    }
+
+    private fun assertActionRow(top: Int, vararg labels: String): List<Rect> {
+        val image = screenshot()
+        val density = DeviceTestSupport_T4.context.resources.displayMetrics.density
+        val buttons = labels.map { label ->
+            val text = DeviceTestSupport_T4.device.findObjects(By.text(label)).single()
+            val bounds = text.visibleBounds
+            val button = requireNotNull(text.parent).visibleBounds
+            assertTrue("Кнопка «$label» перекрывает содержимое", button.top >= top)
+            assertTrue("Надпись «$label» не помещается", button.contains(bounds) && bounds.width() > 0)
+            assertContainsBlueAccent(image, bounds)
+            val inset = (4 * density).toInt()
+            assertContainsBlueAccent(image, Rect(button.left + inset, bounds.top, bounds.left - inset, bounds.bottom))
+            button
+        }
+        buttons.zipWithNext().forEach { (left, right) ->
+            assertTrue("Кнопки должны идти слева направо в одном ряду",
+                left.right <= right.left && abs(left.centerY() - right.centerY()) <= 1)
+        }
+        return buttons
     }
 
     private fun requireNode(selector: androidx.test.uiautomator.BySelector): UiObject2 =

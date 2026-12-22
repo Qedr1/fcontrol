@@ -36,9 +36,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Lock
@@ -86,6 +88,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.withSaveLayer
 import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
@@ -301,17 +304,14 @@ private fun ChildScreen_T4(dashboard: Dashboard_T4, status: DeviceStatus_T17, vi
         Paint().apply { colorFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }) }
     }
     Scaffold(
-        topBar = { DashboardHeader_T4(status, viewModel::showHistory) },
+        topBar = { DashboardHeader_T4(status) },
         bottomBar = {
             Row(
-                Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.Center,
+                Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                FcontrolOutlinedButton_T7(onClick = viewModel::requestAdmin) {
-                    Icon(Icons.Default.AdminPanelSettings, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Настройки")
-                }
+                ActionButton_T27("Настройки", Icons.Default.AdminPanelSettings, Modifier.weight(1f), viewModel::requestAdmin)
+                ActionButton_T27("История", Icons.Default.History, Modifier.weight(1f), viewModel::showHistory)
             }
         },
     ) { padding ->
@@ -372,7 +372,7 @@ private fun ChildScreen_T4(dashboard: Dashboard_T4, status: DeviceStatus_T17, vi
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DashboardHeader_T4(status: DeviceStatus_T17, showHistory: () -> Unit) {
+private fun DashboardHeader_T4(status: DeviceStatus_T17) {
     val textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp, lineHeight = 20.sp)
     val active = MaterialTheme.colorScheme.onSurface
     val inactive = active.copy(alpha = 0.25f)
@@ -434,7 +434,6 @@ private fun DashboardHeader_T4(status: DeviceStatus_T17, showHistory: () -> Unit
                     Text(battery, Modifier.padding(end = 3.dp), color = active,
                         style = MaterialTheme.typography.labelMedium, maxLines = 1)
                 }
-                FcontrolIconButton_T25(onClick = showHistory) { Icon(Icons.Default.History, "История") }
             }
         },
     )
@@ -461,12 +460,6 @@ private fun AdminScreen_T4(
             TopAppBar(
                 title = { Text("Настройки") },
                 navigationIcon = { FcontrolIconButton_T25(onClick = viewModel::showChild) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
-                actions = {
-                    FcontrolIconButton_T25(onClick = { viewModel.showAddApp() }) {
-                        Icon(Icons.Default.Add, "Добавить приложение")
-                    }
-                    FcontrolIconButton_T25(onClick = viewModel::showHistory) { Icon(Icons.Default.History, "История") }
-                },
             )
         },
     ) { padding ->
@@ -508,25 +501,25 @@ private fun AdminScreen_T4(
                 colors = fcontrolCardColors_T7(),
             ) {
                 Column(
-                    Modifier.fillMaxWidth().padding(16.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text("Управление", style = MaterialTheme.typography.titleMedium)
+                    Text("Управление", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleMedium)
                     notice?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
                     Row(
                         Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        FcontrolOutlinedButton_T7(
-                            onClick = viewModel::showChangePin,
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 8.dp),
-                        ) { Text("Сменить PIN", maxLines = 1) }
-                        FcontrolOutlinedButton_T7(
-                            onClick = exitChildMode,
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 8.dp),
-                        ) { Text("Выйти") }
+                        ActionButton_T27(
+                            "Добавить", Icons.Default.Add,
+                            Modifier.weight(6f).semantics { contentDescription = "Добавить приложение" },
+                        ) { viewModel.showAddApp() }
+                        ActionButton_T27(
+                            "PIN", Icons.Default.Key,
+                            Modifier.weight(4f).semantics { contentDescription = "Сменить PIN" },
+                            viewModel::showChangePin,
+                        )
+                        ActionButton_T27("Выйти", Icons.AutoMirrored.Filled.ExitToApp, Modifier.weight(5f), exitChildMode)
                     }
                 }
             }
@@ -929,6 +922,15 @@ private fun FcontrolIconButton_T25(
         colors = IconButtonDefaults.outlinedIconButtonColors(contentColor = MaterialTheme.colorScheme.primary),
         content = content,
     )
+}
+
+@Composable
+private fun ActionButton_T27(label: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
+    FcontrolOutlinedButton_T7(onClick, modifier, contentPadding = PaddingValues(horizontal = 4.dp)) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(4.dp))
+        Text(label, textAlign = TextAlign.Center)
+    }
 }
 
 @Composable
